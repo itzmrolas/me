@@ -24,6 +24,18 @@ h1 span{display:block;padding:0 8px;filter:url(#jitter)}
 .dc{margin-top:24px;width:294px;height:98px;flex:none;display:flex;align-items:center;gap:10px;padding:0 11px;border:2px solid #2a2a2a;border-radius:24px;background:linear-gradient(110deg,#0c0c0c 25%,#333 60%,#151515 80%,#444)}
 .dc .pfp{width:74px;height:74px}
 .status{position:absolute;right:2px;bottom:2px;width:18px;height:18px;border-radius:50%;background:#80848e;border:3px solid #111}
+.status::after{content:"";position:absolute;border-radius:50%;background:#111}
+.status[data-s=online]{background:#23a55a}
+.status[data-s=online]::after{display:none}
+.status[data-s=idle]{background:#f0b232}
+.status[data-s=idle]::after{left:-1.5px;top:-1.5px;width:9px;height:9px}
+.status[data-s=dnd]{background:#f23f43}
+.status[data-s=dnd]::after{left:2px;top:4.5px;width:8px;height:3px;border-radius:2px}
+.status[data-s=offline]::after{left:3px;top:3px;width:6px;height:6px}
+.dc{position:relative;overflow:hidden}
+.dc>div{position:relative;text-shadow:0 1px 3px #000}
+.plate{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right;pointer-events:none}
+.plate[hidden]{display:none}
 .row{display:flex;align-items:center;gap:6px;font-size:19px;font-weight:600}
 .tag{display:flex;align-items:center;gap:5px;padding:2px 6px;font-size:13px;font-weight:400;background:#ffffff18;border:1px solid #ffffff18;border-radius:6px}
 .tag img{width:16px;height:16px}
@@ -47,7 +59,8 @@ canvas{position:fixed;inset:0;pointer-events:none}
   <div class="country">Poland</div>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="jitter" x="-10%" y="-20%" width="120%" height="140%"><feTurbulence id="noise" type="fractalNoise" baseFrequency="0.02 0.25" numOctaves="1" seed="1"/><feDisplacementMap in="SourceGraphic" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
   <a class="dc" id="dc" target="_blank" rel="noopener noreferrer">
-    <div class="pfp"><img class="av" src="image.png" alt=""><i class="status" id="status"></i></div>
+    <video class="plate" id="plate" autoplay loop muted playsinline aria-hidden="true" hidden></video>
+    <div class="pfp"><img class="av" src="image.png" alt=""><i class="status" id="status" data-s="offline"></i></div>
     <div>
       <div class="row"><span id="dname">itzmrolas</span><span class="tag" id="tag" hidden><img alt=""><span></span></span>
         <svg id="hype" hidden width="18" height="18" viewBox="0 0 18 18" aria-label="HypeSquad Bravery"><path fill="#9c84ef" d="M1 1h16v10l-8 6-8-6z"/><path fill="none" stroke="#121212" stroke-width="2.5" d="M5 6l4 4 4-4"/></svg></div>
@@ -72,12 +85,20 @@ async function discord(){
     const deco = document.querySelector('.deco'), d = u.avatar_decoration_data;
     deco.hidden = !d;
     if (d) deco.src = `${CDN}avatar-decoration-presets/${d.asset}.png?size=240&passthrough=true`;
+    const plate = $('plate'), n = u.collectibles?.nameplate?.asset;
+    plate.hidden = !n;
+    if (n && plate.dataset.asset !== n) {
+      plate.dataset.asset = n;
+      plate.poster = `${CDN}assets/collectibles/${n}static.png`;
+      plate.src = `${CDN}assets/collectibles/${n}asset.webm`;
+      plate.play().catch(() => {});
+    }
     $('dname').textContent = u.global_name || u.username;
     const g = u.primary_guild, tag = $('tag');
     tag.hidden = !g?.tag;
     if (g?.tag) { tag.querySelector('img').src = `${CDN}clan-badges/${g.identity_guild_id}/${g.badge}.png`; tag.querySelector('span').textContent = g.tag; }
     $('hype').toggleAttribute('hidden', !(u.public_flags & 64));
-    $('status').style.background = { online: '#23a55a', idle: '#f0b232', dnd: '#f23f43' }[data.discord_status] || '#80848e';
+    $('status').dataset.s = data.discord_status;
     const a = data.activities.find(x => x.type !== 4), act = $('act');
     act.textContent = '';
     if (a) {
@@ -103,22 +124,39 @@ $('btc').onclick = async e => {
 };
 
 const c = $('snow'), x = c.getContext('2d');
-let flakes = [];
-function size(){
-  c.width = innerWidth; c.height = innerHeight;
-  flakes = Array.from({length: Math.max(8, Math.round(innerWidth * innerHeight / 200000))}, () => ({x: Math.random() * c.width, y: Math.random() * c.height, v: Math.random() * .3 + .35}));
+const rand = (a, b) => a + Math.random() * (b - a);
+let flakes = [], W = 0, H = 0, last = 0;
+function flake(){
+  const z = Math.random() ** 2; // depth: mostly small, far flakes
+  return { x: rand(0, W), y: rand(0, H), vy: 22 + z * 20, a: rand(0, 6.28), spin: rand(-.6, .6),
+    phase: rand(0, 6.28), freq: rand(.5, 1.4), sway: rand(6, 22), drift: .4 + z * .8 };
 }
-function snow(){
-  x.clearRect(0, 0, c.width, c.height);
-  x.fillStyle = '#fff9'; x.font = '15px sans-serif';
+function size(){
+  const r = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  c.width = W * r; c.height = H * r;
+  c.style.width = W + 'px'; c.style.height = H + 'px';
+  x.setTransform(r, 0, 0, r, 0, 0);
+  flakes = Array.from({length: Math.max(8, Math.round(W * H / 200000))}, flake);
+}
+function snow(now){
+  const dt = Math.min((now - last) / 1000, .05), t = now / 1000;
+  last = now;
+  // slow, smooth gusts (px per second)
+  const wind = 22 * Math.sin(t * .23) + 14 * Math.sin(t * .61 + 2) + 7 * Math.sin(t * 1.37 + 4);
+  x.clearRect(0, 0, W, H);
+  x.fillStyle = '#fff'; x.font = '15px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
   for (const f of flakes) {
-    f.y += f.v;
-    if (f.y > c.height + 15) { f.y = -5; f.x = Math.random() * c.width; }
-    x.fillText('\u2745', f.x, f.y);
+    f.y += f.vy * dt;
+    f.x += (wind * f.drift + Math.cos(t * f.freq + f.phase) * f.sway) * dt;
+    if (f.y > H + 10) { f.y = -10; f.x = rand(0, W); }
+    f.x = (f.x + W) % W;
+    f.a += f.spin * dt;
+    x.save(); x.translate(f.x, f.y); x.rotate(f.a); x.fillText('\u2745', 0, 0); x.restore();
   }
   requestAnimationFrame(snow);
 }
-addEventListener('resize', size); size(); snow();
+addEventListener('resize', size); size(); requestAnimationFrame(snow);
 let seed = 1;
 setInterval(() => $('noise').setAttribute('seed', seed = seed % 12 + 1), 70);
 </script>
